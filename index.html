@@ -89,7 +89,7 @@ summary{cursor:pointer;min-height:32px}
     <details>
       <summary>あそびかた</summary>
       <p>自分のユニットをタップ → 青いマスをタップして移動 → 下のボタンで行動を選びます。</p>
-      <p>歩兵・対戦車兵は都市や工場を占領できます。持っている拠点1つにつき、毎ターン資金+1000。</p>
+      <p>歩兵・対戦車兵は都市や工場を占領できます（HPが満タンなら1ターン、減っていると2ターン以上）。持っている拠点1つにつき、毎ターン資金+1000。</p>
       <p>自軍の工場（空き）をタップするとユニットを生産できます。生産したユニットは次のターンから動けます。</p>
       <p>地形の★が多いほど受けるダメージが減ります。自走砲は射程2〜3で、移動したターンは攻撃できません。</p>
       <p>敵ユニットをタップすると移動範囲を確認できます。攻撃相手をタップすると予測ダメージが出るので、もう一度タップかボタンで攻撃。</p>
@@ -220,7 +220,7 @@ async function doAttack(a,d){
  checkOver();
 }
 function doCapture(u){
- const k=idx(u.x,u.y);G.cp[k]-=hp10(u.hp);
+ const k=idx(u.x,u.y);G.cp[k]-=hp10(u.hp)*2;
  if(G.cp[k]<=0){
   const hq=G.ter[k]==='h';G.own[k]=u.p;G.cp[k]=20;terrDirty=1;pop(u.x,u.y,'占領！','#ffd84a');if(!isCPU(u.p))note=`${tAt(k).n}を占領しました！ 毎ターン資金+1000`;
   if(hq){win(u.p,'司令部を占領した');return}
