@@ -137,7 +137,7 @@ const MAPS=[
 ];
 const D4=[[1,0],[-1,0],[0,1],[0,-1]];
 const SAVE='tinyfront-v1';
-let G=null,T=32,dpr=1,sel={mode:'idle'},hover=null,busy=0,terrDirty=1,fx=[],fxLoop=0;
+let G=null,T=32,dpr=1,sel={mode:'idle'},hover=null,busy=0,terrDirty=1,fx=[],fxLoop=0,note='';
 let opt={mode:'cpu',map:0};
 const tc=document.createElement('canvas'),tcx=tc.getContext('2d');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -159,6 +159,7 @@ function buildMap(m){
 }
 function addU(t,p,x,y,mv=0){G.units.push({id:G.nid++,t,p,x,y,hp:100,mv})}
 function newGame(){
+ note='';
  const M=MAPS[opt.map],m=buildMap(M);
  G={mi:opt.map,mode:opt.mode,...m,units:[],day:1,turn:1,funds:[0,2000,2000],nid:1,over:0};
  for(const [t,x,y] of M.units){addU(t,2,x,y);addU(t,1,m.w-1-x,m.h-1-y)}
@@ -221,9 +222,9 @@ async function doAttack(a,d){
 function doCapture(u){
  const k=idx(u.x,u.y);G.cp[k]-=hp10(u.hp);
  if(G.cp[k]<=0){
-  const hq=G.ter[k]==='h';G.own[k]=u.p;G.cp[k]=20;terrDirty=1;pop(u.x,u.y,'占領！','#ffd84a');
+  const hq=G.ter[k]==='h';G.own[k]=u.p;G.cp[k]=20;terrDirty=1;pop(u.x,u.y,'占領！','#ffd84a');if(!isCPU(u.p))note=`${tAt(k).n}を占領しました！ 毎ターン資金+1000`;
   if(hq){win(u.p,'司令部を占領した');return}
- }else pop(u.x,u.y,'残り'+G.cp[k],'#ffffff');
+ }else{pop(u.x,u.y,'占領中 あと'+G.cp[k],'#ffd84a');if(!isCPU(u.p))note=`${UT[u.t].n}が${tAt(k).n}を占領中（あと${G.cp[k]}）。次のターンも動かさずに「占領」を選ぶと完了します`}
 }
 function checkOver(){
  for(const p of [1,2])if(!G.units.some(u=>u.p===p)){win(3-p,NAME[p]+'の部隊が全滅した');return}
@@ -256,6 +257,7 @@ function startTurn(){
 }
 function endTurn(){
  if(G.over)return;
+ if(G.mode==='2p')note='';
  G.turn=3-G.turn;if(G.turn===1)G.day++;
  startTurn();
 }
@@ -368,7 +370,7 @@ function draw(){
   const x=u.ax??u.x,y=u.ay??u.y;
   sprite(ctx,u.t,x*T,y*T,T,uCol(u),u.p===2);
   const k=idx(u.x,u.y);
-  if(u.ax===undefined&&tAt(k).prop&&G.cp[k]<20){ctx.fillStyle='#000b';ctx.fillRect(x*T+1,y*T+1,T*.34,T*.34);ctx.fillStyle='#ffd84a';ctx.font=`${T*.26}px DotGothic16,sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('占',x*T+1+T*.17,y*T+1+T*.18)}
+  if(u.ax===undefined&&tAt(k).prop&&G.cp[k]<20){const bw=T-4,bh=Math.max(5,T*.16);ctx.fillStyle='#000c';ctx.fillRect(x*T+2,y*T+2,bw,bh);ctx.fillStyle='#ffd84a';ctx.fillRect(x*T+3,y*T+3,(bw-2)*(20-G.cp[k])/20,bh-2);ctx.fillStyle='#000c';ctx.fillRect(x*T+2,y*T+2+bh,T*.34,T*.32);ctx.fillStyle='#ffd84a';ctx.font=`${T*.24}px DotGothic16,sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('占',x*T+2+T*.17,y*T+2+bh+T*.16)}
   const hv=hp10(u.hp);
   if(hv<10){ctx.fillStyle='#000c';ctx.fillRect(x*T+T*.62,y*T+T*.6,T*.36,T*.38);ctx.fillStyle='#fff';ctx.font=`${T*.32}px DotGothic16,sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(hv,x*T+T*.8,y*T+T*.8)}
  }
@@ -415,6 +417,7 @@ function tileIcon(k){
 const stars=n=>'★'.repeat(n)+'☆'.repeat(4-n);
 function infoBlock(){
  const wrap=document.createElement('div');wrap.className='info';
+ if(note&&!isCPU(G.turn)){const d=document.createElement('div');d.innerHTML='<div class="t"></div>';d.firstChild.textContent=note;wrap.append(d);return wrap}
  if(!hover){wrap.innerHTML=`<div><div class="t">${isCPU(G.turn)?'':'ユニットや工場をタップ'}</div><div class="s">${isCPU(G.turn)?'':'行動が終わったら「ターン終了」'}</div></div>`;return wrap}
  const k=idx(hover.x,hover.y),te=tAt(k),u=uAt(hover.x,hover.y);
  wrap.append(tileIcon(k));
@@ -451,9 +454,10 @@ function renderUI(){
  if(isCPU(p)){panel.append(infoBlock());const s=document.createElement('div');s.className='s';s.textContent='藍軍が作戦を考えています…';panel.append(s);return}
  if(sel.mode==='act'){
   const u=sel.u,k=idx(u.x,u.y),tg=targets(u,u.x,u.y,sel.moved);
-  const canCap=UT[u.t].cap&&tAt(k).prop&&G.own[k]!==u.p;
+  const enemyProp=tAt(k).prop&&G.own[k]!==u.p,canCap=UT[u.t].cap&&enemyProp;
   hover={x:u.x,y:u.y};panel.append(infoBlock());
-  const l=[];if(tg.length)l.push(['attack','攻撃','red']);if(canCap)l.push(['capture','占領','go']);l.push(['wait','待機'],['cancel','もどる']);
+  const l=[];if(tg.length)l.push(['attack','攻撃','red']);if(canCap)l.push(['capture',G.cp[k]<20?`占領（あと${G.cp[k]}）`:'占領','go']);l.push(['wait','待機'],['cancel','もどる']);
+  if(enemyProp&&!canCap){const h=document.createElement('div');h.className='s';h.textContent='占領できるのは歩兵と対戦車兵だけです';panel.append(h)}
   panel.append(btns(l));return;
  }
  if(sel.mode==='target'){
@@ -512,7 +516,7 @@ async function tap(x,y){
   if(t){if(sel.pick===t)fire();else{sel.pick=t;renderUI();draw()}return}
   sel.mode='act';sel.pick=null;renderUI();draw();return;
  }
- hover={x,y};sel={mode:'idle'};
+ note='';hover={x,y};sel={mode:'idle'};
  if(u){if(u.p===G.turn&&!u.mv)sel={mode:'move',u,reach:reach(u)};else sel={mode:'idle',view:reach(u)}}
  else if(G.ter[k]==='x'&&G.own[k]===G.turn)openBuild(k);
  renderUI();draw();
