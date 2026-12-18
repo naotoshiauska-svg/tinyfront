@@ -49,7 +49,8 @@ button:focus-visible{outline:3px solid var(--ok);outline-offset:2px}
 #title .sub{opacity:.75;margin:0 0 10px}
 #hero{width:100%;height:auto;aspect-ratio:2/1;border-radius:10px;display:block;margin:6px 0 12px}
 .seg{display:flex;gap:6px;margin:6px 0 12px}
-.seg button{flex:1}
+.seg button{flex:1;padding-inline:6px}
+#segLv{gap:4px}#segLv button{padding-inline:2px;font-size:15px;white-space:nowrap}
 .seg button[aria-pressed=true]{background:var(--bar);color:#fff;box-shadow:0 3px 0 #000}
 .lab{font-size:14px;opacity:.75;text-align:left}
 .col{display:flex;flex-direction:column;gap:8px}
@@ -80,6 +81,8 @@ summary{cursor:pointer;min-height:32px}
     <canvas id="hero" width="320" height="160"></canvas>
     <div class="lab">対戦モード</div>
     <div class="seg" id="segMode"><button data-v="cpu" aria-pressed="true">CPUと対戦</button><button data-v="2p" aria-pressed="false">ふたりで</button></div>
+    <div id="lvBox"><div class="lab">CPUの強さ</div>
+    <div class="seg" id="segLv"><button data-v="0" aria-pressed="false">やさしい</button><button data-v="1" aria-pressed="true">ふつう</button><button data-v="2" aria-pressed="false">つよい</button><button data-v="3" aria-pressed="false">鬼</button></div></div>
     <div class="lab">マップ</div>
     <div class="seg" id="segMap"><button data-v="0" aria-pressed="true">大河の戦い</button><button data-v="1" aria-pressed="false">丘陵地帯</button></div>
     <div class="col">
@@ -89,11 +92,12 @@ summary{cursor:pointer;min-height:32px}
     <details>
       <summary>あそびかた</summary>
       <p>自分のユニットをタップ → 青いマスをタップして移動 → 下のボタンで行動を選びます。</p>
-      <p>歩兵・対戦車兵は都市や工場を占領できます（HPが満タンなら1ターン、減っていると2ターン以上）。持っている拠点1つにつき、毎ターン資金+1000。</p>
+      <p>歩兵・対戦車兵は都市や工場を占領できます（HPが満タンなら1ターン、減っていると2ターン以上。司令部だけは満タンでも2ターン）。持っている拠点1つにつき、毎ターン資金+1000。</p>
       <p>自軍の工場（空き）をタップするとユニットを生産できます。生産したユニットは次のターンから動けます。</p>
       <p>地形の★が多いほど受けるダメージが減ります。自走砲は射程2〜3で、移動したターンは攻撃できません。</p>
       <p>敵ユニットをタップすると移動範囲を確認できます。攻撃相手をタップすると予測ダメージが出るので、もう一度タップかボタンで攻撃。</p>
       <p>敵の司令部を占領するか、敵を全滅させれば勝利！</p>
+      <p>CPUの強さ：つよい・鬼ではCPUの収入と初期資金が増え、最初から部隊も多くなります。</p>
     </details>
   </div>
 </div>
@@ -133,12 +137,19 @@ const DM={inf:[55,45,12,5,15,1],mech:[65,55,85,55,70,15],recon:[70,65,35,6,45,1]
 const base=(a,d)=>DM[a][UK.indexOf(d)];
 const MAPS=[
  {n:'大河の戦い',top:["f.cG=I.cmf","c...=....c",".f..=====.","..m.c.f=..","x.f....=.c","...c.m.=.."],mid:"~~b~~~~b~~",units:[['inf',4,1],['inf',6,0]]},
- {n:'丘陵地帯',top:["mfcI=Gc.f.",".c..=..m.c","f..f===...","c.m...=fc.","..x...=..."],mid:".f.c..c.f.",units:[['inf',4,1],['inf',5,1]]}
+ {n:'丘陵地帯',top:["mfcI=Gc.f.",".c..=..m.c","f..f===...","c.m...=fc.","..x...=..."],mid:".f.f..f.f.",units:[['inf',4,1],['inf',5,1]]}
 ];
 const D4=[[1,0],[-1,0],[0,1],[0,-1]];
 const SAVE='tinyfront-v1';
 let G=null,T=32,dpr=1,sel={mode:'idle'},hover=null,busy=0,terrDirty=1,fx=[],fxLoop=0,note='';
-let opt={mode:'cpu',map:0};
+let opt={mode:'cpu',map:0,lv:1};
+const LV=[
+ {n:'やさしい',inc:.8,start:0,noise:.6,mist:.25,threat:0,extra:[]},
+ {n:'ふつう',inc:1.1,start:1000,noise:.1,mist:0,threat:.6,extra:[]},
+ {n:'つよい',inc:1.4,start:4000,noise:.1,mist:0,threat:1,extra:['inf']},
+ {n:'鬼',inc:1.8,start:8000,noise:.1,mist:0,threat:1.2,extra:['inf','mech','tank']}
+];
+const lvOf=()=>LV[G.lv??1];
 const tc=document.createElement('canvas'),tcx=tc.getContext('2d');
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const idx=(x,y)=>y*G.w+x, kx=k=>k%G.w, ky=k=>(k/G.w)|0;
@@ -161,8 +172,14 @@ function addU(t,p,x,y,mv=0){G.units.push({id:G.nid++,t,p,x,y,hp:100,mv})}
 function newGame(){
  note='';
  const M=MAPS[opt.map],m=buildMap(M);
- G={mi:opt.map,mode:opt.mode,...m,units:[],day:1,turn:1,funds:[0,2000,2000],nid:1,over:0};
+ G={mi:opt.map,mode:opt.mode,lv:opt.lv,...m,units:[],day:1,turn:1,funds:[0,2000,2000],nid:1,over:0};
  for(const [t,x,y] of M.units){addU(t,2,x,y);addU(t,1,m.w-1-x,m.h-1-y)}
+ if(G.mode==='cpu'){
+  const L=lvOf();G.funds[2]+=L.start;
+  const hq=G.ter.findIndex((t,k)=>t==='h'&&G.own[k]===2);
+  const free=[];for(let r=1;r<4;r++)for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){const x=kx(hq)+dx,y=ky(hq)+dy;if(Math.abs(dx)+Math.abs(dy)===r&&inb(x,y)&&G.ter[idx(x,y)]!=='~'&&G.ter[idx(x,y)]!=='m'&&!uAt(x,y)&&!free.includes(idx(x,y)))free.push(idx(x,y))}
+  L.extra.forEach((t,i)=>free[i]!==undefined&&addU(t,2,kx(free[i]),ky(free[i])));
+ }
  $('title').classList.remove('on');$('result').classList.remove('on');
  layout();startTurn();
 }
@@ -220,7 +237,7 @@ async function doAttack(a,d){
  checkOver();
 }
 function doCapture(u){
- const k=idx(u.x,u.y);G.cp[k]-=hp10(u.hp)*2;
+ const k=idx(u.x,u.y);G.cp[k]-=hp10(u.hp)*(G.ter[k]==='h'?1:2);
  if(G.cp[k]<=0){
   const hq=G.ter[k]==='h';G.own[k]=u.p;G.cp[k]=20;terrDirty=1;pop(u.x,u.y,'占領！','#ffd84a');if(!isCPU(u.p))note=`${tAt(k).n}を占領しました！ 毎ターン資金+1000`;
   if(hq){win(u.p,'司令部を占領した');return}
@@ -234,7 +251,7 @@ function win(p,why){
  setTimeout(()=>{
   const cpu=G.mode==='cpu';
   $('rTitle').textContent=cpu?(p===1?'勝利！':'敗北…'):NAME[p]+'の勝利！';
-  $('rText').textContent=why+`（${G.day}日目）`;
+  $('rText').textContent=why+`（${G.day}日目${cpu?'・'+lvOf().n:''}）`;
   $('result').classList.add('on');
  },700);
 }
@@ -243,6 +260,7 @@ function win(p,why){
 function startTurn(){
  const p=G.turn;let inc=0;
  G.ter.forEach((t,i)=>{if(TER[t].prop&&G.own[i]===p)inc+=1000});
+ if(isCPU(p))inc=Math.round(inc*lvOf().inc/100)*100;
  G.funds[p]+=inc;
  for(const u of G.units)if(u.p===p){
   u.mv=0;const k=idx(u.x,u.y);
@@ -445,7 +463,7 @@ function renderUI(){
  if(!G)return;
  const p=G.turn;
  $('day').textContent=G.day+'日目';
- const w=$('who');w.textContent=NAME[p]+(isCPU(p)?'（CPU）':'');w.style.background=COL[p].m;
+ const w=$('who');w.textContent=NAME[p]+(isCPU(p)?`（CPU・${lvOf().n}）`:'');w.style.background=COL[p].m;
  $('fund').textContent='資金 '+G.funds[p].toLocaleString();
  const cnt=q=>G.own.filter((o,i)=>o===q&&TER[G.ter[i]].prop).length,uc=q=>G.units.filter(u=>u.p===q).length;
  $('props').innerHTML=[1,2].map(q=>`<span><i style="background:${COL[q].m}"></i>${NAME[q]} 拠点${cnt(q)} 部隊${uc(q)}</span>`).join('');
@@ -545,7 +563,7 @@ document.addEventListener('click',e=>{
  if(a==='closeBuild')$('build').classList.remove('on');
  if(a==='closeMenu')$('menu').classList.remove('on');
  if(a==='toTitle'){$('menu').classList.remove('on');$('result').classList.remove('on');showTitle()}
- if(a==='again'){opt={mode:G.mode,map:G.mi};newGame()}
+ if(a==='again'){opt={mode:G.mode,map:G.mi,lv:G.lv??1};newGame()}
 });
 
 /* ---------- AI ---------- */
@@ -561,25 +579,47 @@ function field(u){
  }
  return f;
 }
-async function aiUnit(u){
- const r=reach(u),p=u.p,ut=UT[u.t],home=idx(u.x,u.y);let best=null,bs=0;
+function threatMap(p){
+ const m=Array.from({length:G.w*G.h},()=>[]);
+ for(const e of G.units){
+  if(e.p===p)continue;const ut=UT[e.t],ek=idx(e.x,e.y);
+  const from=ut.ind?[ek]:[...reach(e)].filter(([k,v])=>!v.occ).map(([k])=>k);
+  const hit=new Set();
+  for(const k of from){const x=kx(k),y=ky(k);for(let dy=-ut.r[1];dy<=ut.r[1];dy++)for(let dx=-ut.r[1];dx<=ut.r[1];dx++){const d=Math.abs(dx)+Math.abs(dy);if(d>=ut.r[0]&&d<=ut.r[1]&&inb(x+dx,y+dy))hit.add(idx(x+dx,y+dy))}}
+  for(const k of hit)m[k].push(e);
+ }
+ return m;
+}
+function danger(u,k,tm,hp=u.hp){let d=0;for(const e of tm[k])if(G.units.includes(e))d=Math.max(d,calc(e,e.hp,u,hp,k));return Math.min(d,hp)}
+async function aiUnit(u,tm){
+ const r=reach(u),p=u.p,ut=UT[u.t],home=idx(u.x,u.y),L=lvOf();let best=null,bs=0;
+ const hq=G.ter.findIndex((t,k)=>t==='h'&&G.own[k]===p),hd=e=>Math.abs(e.x-kx(hq))+Math.abs(e.y-ky(hq));
+ const raiders=hq<0?[]:G.units.filter(e=>e.p!==p&&UT[e.t].cap&&hd(e)<=UT[e.t].mv+1);
+ const guard=(G.lv??1)>=1&&raiders.length&&[undefined,u].includes(uAt(kx(hq),ky(hq)))&&r.has(hq)&&!r.get(hq).occ;
+ const jit=v=>v*(1+(Math.random()-.5)*L.noise),lazy=Math.random()<L.mist;
  for(const [k,v] of r){
-  if(v.occ)continue;const x=kx(k),y=ky(k),moved=k!==home,df=tAt(k).d;
+  if(v.occ||lazy)continue;const x=kx(k),y=ky(k),moved=k!==home,df=tAt(k).d;
   for(const e of targets(u,x,y,moved)){
    const dm=calc(u,u.hp,e,e.hp,idx(e.x,e.y)),rem=e.hp-dm;let cd=0;
    if(rem>0&&!ut.ind&&!UT[e.t].ind)cd=calc(e,rem,u,u.hp,k);
    let s=Math.min(dm,e.hp)/100*UT[e.t].cost-cd/100*ut.cost*.8+(rem<=0?UT[e.t].cost*.4:0)+df*40;
    const ek=idx(e.x,e.y);if(tAt(ek).prop&&G.own[ek]===p&&G.cp[ek]<20)s+=5000;
-   if(s>bs){bs=s;best={k,e}}
+   if(raiders.includes(e))s+=(G.lv??1)>=1?3500:1000;
+   if(L.threat)s-=danger(u,k,tm,u.hp-cd)/100*ut.cost*.45*L.threat;
+   s=jit(s);if(s>bs){bs=s;best={k,e}}
   }
   if(ut.cap&&tAt(k).prop&&G.own[k]!==p){
-   const s=2000+(G.ter[k]==='h'?30000:0)+(G.ter[k]==='x'?800:0)+(G.cp[k]<20&&!moved?6000:0)+(G.own[k]?600:0);
-   if(s>bs){bs=s;best={k,cap:1}}
+   let s=2000+(G.ter[k]==='h'?30000:0)+(G.ter[k]==='x'?800:0)+(G.cp[k]<20&&!moved?6000:0)+(G.own[k]?600:0);
+   if(L.threat)s-=danger(u,k,tm)/100*ut.cost*.3*L.threat;
+   s=jit(s);if(s>bs){bs=s;best={k,cap:1}}
   }
  }
+ if(guard&&bs<4000){best={k:hq};bs=4000}
  if(!best){
   const f=field(u);let bv=1e18;
-  for(const [k,v] of r){if(v.occ)continue;let val=f[k];if(ut.ind)val=Math.abs(val-4);val-=tAt(k).d*.15;if(val<bv){bv=val;best={k}}}
+  for(const [k,v] of r){if(v.occ)continue;let val=f[k];if(ut.ind)val=Math.abs(val-4);val-=tAt(k).d*.15;
+   if(L.threat)val+=danger(u,k,tm)/100*3*L.threat*(ut.ind?2.5:.4);
+   val=jit(val+3)-3;if(val<bv){bv=val;best={k}}}
  }
  if(!best)best={k:home};
  const path=pathTo(r,best.k);
@@ -597,11 +637,13 @@ function aiBuild(p){
   if(t!=='x'||G.own[k]!==p||uAt(kx(k),ky(k)))return;
   const f=G.funds[p],myInf=G.units.filter(u=>u.p===p&&UT[u.t].cap).length;
   let pick=null;
-  if(myInf<3&&f>=1000&&Math.random()<.75)pick='inf';
+  const smart=(G.lv??1)>=2,foeInf=G.units.filter(u=>u.p!==p&&UT[u.t].cap).length;
+  if(myInf<2&&f>=1000||myInf<(smart?4:3)&&f>=1000&&f<(smart?9000:14000)&&Math.random()<.75)pick=myInf<2&&f>=3000&&smart?'mech':'inf';
   else{
-   const W={inf:1,mech:foeArmor?4:2,recon:1.2,tank:4,art:2.5,heavy:foeArmor>1?3:1};
+   const W={inf:1,mech:foeArmor?4:2,recon:smart&&foeInf>3?3:1.2,tank:4,art:2.5,heavy:foeArmor>1?3:1};
+   if(smart&&foeArmor>2){W.mech=5;W.art=3.5;W.heavy=4}
    const opts=UK.filter(x=>UT[x].cost<=f);if(!opts.length)return;
-   const ws=opts.map(x=>W[x]*Math.sqrt(UT[x].cost/1000));let r=Math.random()*ws.reduce((a,b)=>a+b,0);
+   const ws=opts.map(x=>W[x]*(UT[x].cost/1000)**(f>=16000?1.2:.5));let r=Math.random()*ws.reduce((a,b)=>a+b,0);
    pick=opts[ws.findIndex(w=>(r-=w)<=0)]||opts.at(-1);
   }
   G.funds[p]-=UT[pick].cost;addU(pick,p,kx(k),ky(k),1);
@@ -611,7 +653,7 @@ const PRI={art:0,heavy:1,tank:2,recon:3,mech:4,inf:5};
 async function runAI(){
  busy=1;renderUI();const p=G.turn;await sleep(250);
  const order=G.units.filter(u=>u.p===p&&!u.mv).sort((a,b)=>PRI[a.t]-PRI[b.t]);
- for(const u of order){if(G.over||!G)break;if(!G.units.includes(u))continue;await aiUnit(u);save()}
+ for(const u of order){if(G.over||!G)break;if(!G.units.includes(u))continue;await aiUnit(u,threatMap(p));save()}
  if(G.over){busy=0;renderUI();return}
  aiBuild(p);draw();renderUI();await sleep(450);busy=0;endTurn();
 }
@@ -632,10 +674,10 @@ function showTitle(){
  $('bCont').hidden=!loadSave()||loadSave().over;
  $('title').classList.add('on');
 }
-for(const id of ['segMode','segMap'])$(id).addEventListener('click',e=>{
+for(const id of ['segMode','segMap','segLv'])$(id).addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
  for(const x of $(id).children)x.setAttribute('aria-pressed',x===b);
- if(id==='segMode')opt.mode=b.dataset.v;else opt.map=+b.dataset.v;
+ if(id==='segMode'){opt.mode=b.dataset.v;$('lvBox').hidden=opt.mode!=='cpu'}else if(id==='segLv')opt.lv=+b.dataset.v;else opt.map=+b.dataset.v;
 });
 $('bStart').addEventListener('click',newGame);
 $('bCont').addEventListener('click',()=>{const s=loadSave();if(s)resume(s)});
